@@ -4,7 +4,7 @@
 
 Axon keeps your AI-editor/CLI/agent skills, workflows, and commands in sync across all your machines using a single Git-backed Hub at `~/.axon/repo/`. One command to rule them all — `axon sync`.
 
-![axon-how-it-works](https://files.seeusercontent.com/2026/02/28/rnQ5/vscode_picgo_1772260135208.jpeg)
+![axon-how-it-works](docs/images/axon-hub-and-spoke.svg)
 
 ---
 
