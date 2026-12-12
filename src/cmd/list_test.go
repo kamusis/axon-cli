@@ -203,3 +203,64 @@ func TestListItems_SkipsHidden(t *testing.T) {
 		t.Errorf("expected 'visible' in items")
 	}
 }
+
+// TestListItems_EmptyTargetsDiscoversHubDirs — with targets: [], list still
+// discovers existing standard Hub directories and ignores non-asset dirs.
+func TestListItems_EmptyTargetsDiscoversHubDirs(t *testing.T) {
+	repo := t.TempDir()
+	makeDir(t, repo, "skills/axon-cli")
+	makeDir(t, repo, "workflows")
+	makeFile(t, repo, "workflows/release.md")
+	makeDir(t, repo, "rules")
+	makeFile(t, repo, "rules/style.md")
+	makeDir(t, repo, "docs")
+	makeFile(t, repo, "docs/guide.md")
+
+	cats := listItems(&config.Config{RepoPath: repo})
+
+	if len(cats) != 3 {
+		t.Fatalf("expected 3 categories (skills, workflows, rules), got %d: %+v", len(cats), cats)
+	}
+	if cats[0].Label != "skills" || len(cats[0].Items) != 1 || cats[0].Items[0].Name != "axon-cli" {
+		t.Errorf("unexpected skills category: %+v", cats[0])
+	}
+	if cats[1].Label != "workflows" || len(cats[1].Items) != 1 || cats[1].Items[0].Name != "release.md" {
+		t.Errorf("unexpected workflows category: %+v", cats[1])
+	}
+	if cats[2].Label != "rules" || len(cats[2].Items) != 1 || cats[2].Items[0].Name != "style.md" {
+		t.Errorf("unexpected rules category: %+v", cats[2])
+	}
+}
+
+// TestListItems_PartialTargetsUnionWithHub — when only skills + a custom target
+// are configured, other existing Hub directories (e.g. workflows) still appear.
+func TestListItems_PartialTargetsUnionWithHub(t *testing.T) {
+	repo := t.TempDir()
+	makeDir(t, repo, "skills/foo")
+	makeDir(t, repo, "workflows")
+	makeFile(t, repo, "workflows/deploy.md")
+	makeDir(t, repo, "prompts")
+	makeFile(t, repo, "prompts/hello.md")
+
+	cats := listItems(cfgWith(repo, "skills", "prompts"))
+
+	if len(cats) != 3 {
+		t.Fatalf("expected 3 categories (skills, workflows, prompts), got %d: %+v", len(cats), cats)
+	}
+	gotLabels := []string{cats[0].Label, cats[1].Label, cats[2].Label}
+	wantLabels := []string{"skills", "workflows", "prompts"}
+	for i := range wantLabels {
+		if gotLabels[i] != wantLabels[i] {
+			t.Errorf("category[%d] = %q, want %q (all: %v)", i, gotLabels[i], wantLabels[i], gotLabels)
+		}
+	}
+}
+
+// TestListItems_EmptyHubAndEmptyTargets — returns empty slice when neither
+// standard Hub dirs nor targets exist.
+func TestListItems_EmptyHubAndEmptyTargets(t *testing.T) {
+	cats := listItems(&config.Config{RepoPath: t.TempDir()})
+	if len(cats) != 0 {
+		t.Errorf("expected 0 categories, got %d: %+v", len(cats), cats)
+	}
+}

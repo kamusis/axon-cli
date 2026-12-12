@@ -252,23 +252,36 @@ func resolveInspectPaths(cfg *config.Config, arg string) ([]string, error) {
 	return nil, fmt.Errorf("item %q not found in Hub.\nTip: run 'axon list' to see available items.", arg)
 }
 
-// uniqueSourceRoots returns the unique parent directories of all target sources.
+// uniqueSourceRoots returns the unique directories to search when inspecting
+// Hub items, derived from existing standard Hub directories plus configured
+// targets (both directory and file targets).
 func uniqueSourceRoots(cfg *config.Config) []string {
 	seen := map[string]bool{}
 	var roots []string
-	for _, t := range cfg.Targets {
-		root := filepath.Join(cfg.RepoPath, filepath.Dir(t.Source))
-		if !seen[root] {
-			seen[root] = true
-			roots = append(roots, root)
-		}
-		// Also the source itself (for target-level inspect).
-		src := filepath.Join(cfg.RepoPath, t.Source)
-		if !seen[src] {
-			seen[src] = true
-			roots = append(roots, src)
+	add := func(p string) {
+		if !seen[p] {
+			seen[p] = true
+			roots = append(roots, p)
 		}
 	}
+
+	for _, src := range cfg.EffectiveContentRoots() {
+		add(filepath.Join(cfg.RepoPath, filepath.Dir(src)))
+		// Also the source itself (for target-level and item-level inspect).
+		add(filepath.Join(cfg.RepoPath, src))
+	}
+
+	for _, t := range cfg.Targets {
+		if !t.IsFile() {
+			continue
+		}
+		src := strings.TrimSpace(t.Source)
+		if src == "" {
+			continue
+		}
+		add(filepath.Join(cfg.RepoPath, filepath.Dir(src)))
+	}
+
 	return roots
 }
 

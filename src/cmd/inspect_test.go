@@ -206,4 +206,56 @@ func TestResolveInspectPaths(t *testing.T) {
 			t.Errorf("unexpected paths: %v", paths)
 		}
 	})
+
+	t.Run("empty targets discovers hub items", func(t *testing.T) {
+		os.MkdirAll(filepath.Join(repo, "rules"), 0o755)
+		os.WriteFile(filepath.Join(repo, "rules/coding.md"), []byte("# Coding"), 0o644)
+		os.WriteFile(filepath.Join(repo, "global_rules.md"), []byte("# Global"), 0o644)
+
+		emptyCfg := &config.Config{RepoPath: repo}
+
+		cases := []struct {
+			arg  string
+			want string
+		}{
+			{"humanizer", "humanizer"},
+			{"human", "humanizer"},
+			{"deploy.md", "deploy.md"},
+			{"coding.md", "coding.md"},
+			{"global_rules.md", "global_rules.md"},
+		}
+		for _, tc := range cases {
+			paths, err := resolveInspectPaths(emptyCfg, tc.arg)
+			if err != nil {
+				t.Errorf("resolveInspectPaths(%q) with empty targets failed: %v", tc.arg, err)
+				continue
+			}
+			if len(paths) != 1 || filepath.Base(paths[0]) != tc.want {
+				t.Errorf("resolveInspectPaths(%q) = %v, want basename %q", tc.arg, paths, tc.want)
+			}
+		}
+	})
+
+	t.Run("partial targets still finds other hub directories", func(t *testing.T) {
+		os.MkdirAll(filepath.Join(repo, "rules"), 0o755)
+		os.WriteFile(filepath.Join(repo, "rules/coding.md"), []byte("# Coding"), 0o644)
+
+		partialCfg := &config.Config{
+			RepoPath: repo,
+			Targets: []config.Target{
+				{Name: "agy-skills", Source: "skills", Type: "directory"},
+			},
+		}
+
+		for _, tc := range []string{"deploy.md", "coding.md"} {
+			paths, err := resolveInspectPaths(partialCfg, tc)
+			if err != nil {
+				t.Errorf("resolveInspectPaths(%q) with partial targets failed: %v", tc, err)
+				continue
+			}
+			if len(paths) != 1 || filepath.Base(paths[0]) != tc {
+				t.Errorf("resolveInspectPaths(%q) = %v, want basename %q", tc, paths, tc)
+			}
+		}
+	})
 }
