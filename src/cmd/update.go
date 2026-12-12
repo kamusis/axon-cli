@@ -638,13 +638,63 @@ func writeFileFromReader(path string, r io.Reader, mode os.FileMode) error {
 	return nil
 }
 
+// stageBinaryInDir copies src into a temporary executable file inside dir so
+// that subsequent os.Rename calls stay on the same filesystem (avoiding EXDEV
+// when /tmp and the target binary live on different mounts).
+func stageBinaryInDir(src, dir string) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+
+	out, err := os.CreateTemp(dir, ".axon.new-*")
+	if err != nil {
+		return "", err
+	}
+	stagedPath := out.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(stagedPath)
+		}
+	}()
+
+	if err := out.Chmod(0o755); err != nil {
+		_ = out.Close()
+		return "", err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return "", err
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		return "", err
+	}
+
+	cleanup = false
+	return stagedPath, nil
+}
+
 // installWithRollback replaces currentPath with newPath, verifies the new binary, and rolls back on failure.
 func installWithRollback(currentPath, newPath, backupPath, expectedVersion string) error {
+	// Stage into the target directory before modifying currentPath so the swap
+	// rename is always atomic and on the same filesystem.
+	stagedPath, err := stageBinaryInDir(newPath, filepath.Dir(currentPath))
+	if err != nil {
+		return fmt.Errorf("cannot stage new binary: %w", err)
+	}
+	defer func() { _ = os.Remove(stagedPath) }()
+
 	_ = cleanupBackup(backupPath)
 	if err := os.Rename(currentPath, backupPath); err != nil {
 		return fmt.Errorf("cannot create backup: %w", err)
 	}
-	if err := os.Rename(newPath, currentPath); err != nil {
+	if err := os.Rename(stagedPath, currentPath); err != nil {
 		_ = os.Rename(backupPath, currentPath)
 		return fmt.Errorf("cannot replace binary: %w", err)
 	}
