@@ -249,7 +249,7 @@ func printSearchResults(query string, results []search.SearchResult) {
 		grouped[root] = append(grouped[root], r)
 	}
 
-	priority := map[string]int{"skills": 0, "workflows": 1, "commands": 2}
+	priority := map[string]int{"skills": 0, "workflows": 1, "commands": 2, "rules": 3}
 	sort.SliceStable(groupOrder, func(i, j int) bool {
 		pi, okI := priority[groupOrder[i]]
 		pj, okJ := priority[groupOrder[j]]

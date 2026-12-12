@@ -15,11 +15,12 @@ import (
 
 var listCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List local items grouped by category from axon.yaml",
+	Short: "List local items in the Hub grouped by category",
 	Long: `Scan the local Hub repo and print items grouped by category.
 
-Categories are derived from the unique source paths defined in axon.yaml
-(e.g. skills, workflows, commands). For each category, all immediate
+Categories are discovered from standard Hub directories present in the local
+repo (skills, workflows, commands, rules) combined with any additional directory
+or file target sources defined in axon.yaml. For each category, all immediate
 children are listed by name — subdirectories for folder-based categories
 like skills, or files for flat categories like workflows and commands.
 No details are shown; use 'axon inspect <name>' for that.
@@ -47,31 +48,14 @@ type categoryItems struct {
 	Items []itemInfo
 }
 
-// listItems derives unique categories from cfg.Targets and scans each
-// source directory for immediate children. File-type targets are collected
+// listItems discovers unique categories from existing standard Hub directories
+// plus directory-type cfg.Targets (via cfg.EffectiveContentRoots), and scans
+// each source directory for immediate children. File-type targets are collected
 // separately and returned as a single "files" category at the end.
 func listItems(cfg *config.Config) []categoryItems {
-	seen := make(map[string]bool)
 	var result []categoryItems
-	seenFiles := make(map[string]bool)
-	var fileItems []itemInfo
 
-	for _, t := range cfg.Targets {
-		if t.IsFile() {
-			src := strings.TrimSpace(t.Source)
-			if src == "" || seenFiles[src] {
-				continue
-			}
-			seenFiles[src] = true
-			fileItems = append(fileItems, itemInfo{Name: filepath.Base(src), IsDir: false})
-			continue
-		}
-		src := strings.TrimSpace(t.Source)
-		if src == "" || seen[src] {
-			continue
-		}
-		seen[src] = true
-
+	for _, src := range cfg.EffectiveContentRoots() {
 		label := filepath.Base(src)
 		sourceDir := filepath.Join(cfg.RepoPath, src)
 
@@ -100,6 +84,20 @@ func listItems(cfg *config.Config) []categoryItems {
 		result = append(result, categoryItems{Label: label, Items: items})
 	}
 
+	seenFiles := make(map[string]bool)
+	var fileItems []itemInfo
+	for _, t := range cfg.Targets {
+		if !t.IsFile() {
+			continue
+		}
+		src := strings.TrimSpace(t.Source)
+		if src == "" || seenFiles[src] {
+			continue
+		}
+		seenFiles[src] = true
+		fileItems = append(fileItems, itemInfo{Name: filepath.Base(src), IsDir: false})
+	}
+
 	if len(fileItems) > 0 {
 		result = append(result, categoryItems{Label: "files", Items: fileItems})
 	}
@@ -114,7 +112,7 @@ func runList(_ *cobra.Command, _ []string) error {
 
 	cats := listItems(cfg)
 	if len(cats) == 0 {
-		printWarn("", "No categories configured in axon.yaml.")
+		printWarn("", "No content categories found in Hub or axon.yaml.")
 		return nil
 	}
 

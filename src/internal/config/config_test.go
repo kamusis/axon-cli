@@ -1,7 +1,9 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -136,6 +138,69 @@ func TestEffectiveSearchRoots_AllFileTypeUsesDefaults(t *testing.T) {
 	roots := cfg.EffectiveSearchRoots()
 	if len(roots) != 3 {
 		t.Fatalf("expected fallback defaults (3 entries), got %d: %v", len(roots), roots)
+	}
+}
+
+func TestEffectiveContentRoots_EmptyTargetsDiscoversStandardHubDirs(t *testing.T) {
+	repo := t.TempDir()
+	for _, d := range []string{"skills", "workflows", "rules", "docs"} {
+		if err := os.MkdirAll(filepath.Join(repo, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file named "commands" (not a directory) should be ignored.
+	if err := os.WriteFile(filepath.Join(repo, "commands"), []byte("not a dir"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# Hub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &Config{RepoPath: repo}
+	got := cfg.EffectiveContentRoots()
+	want := []string{"skills", "workflows", "rules"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("EffectiveContentRoots() = %v, want %v", got, want)
+	}
+	// EffectiveSearchRoots should return the same discovered roots.
+	if gotSearch := cfg.EffectiveSearchRoots(); !reflect.DeepEqual(gotSearch, want) {
+		t.Errorf("EffectiveSearchRoots() = %v, want %v", gotSearch, want)
+	}
+}
+
+func TestEffectiveContentRoots_UnionHubAndPartialTargets(t *testing.T) {
+	repo := t.TempDir()
+	for _, d := range []string{"skills", "workflows", "rules", "prompts"} {
+		if err := os.MkdirAll(filepath.Join(repo, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := &Config{
+		RepoPath: repo,
+		Targets: []Target{
+			{Name: "agy-skills", Source: "./skills/", Type: "directory"},
+			{Name: "custom-prompts", Source: "prompts", Type: "directory"},
+			{Name: "global-rules", Source: "global_rules.md", Type: "file"},
+		},
+	}
+
+	got := cfg.EffectiveContentRoots()
+	want := []string{"skills", "workflows", "rules", "prompts"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("EffectiveContentRoots() = %v, want %v", got, want)
+	}
+}
+
+func TestEffectiveContentRoots_EmptyRepoNoTargets(t *testing.T) {
+	cfg := &Config{RepoPath: t.TempDir()}
+	if got := cfg.EffectiveContentRoots(); len(got) != 0 {
+		t.Errorf("expected 0 content roots for empty repo with no targets, got %v", got)
+	}
+	// EffectiveSearchRoots still falls back to defaults.
+	wantDefaults := []string{"skills", "workflows", "commands"}
+	if got := cfg.EffectiveSearchRoots(); !reflect.DeepEqual(got, wantDefaults) {
+		t.Errorf("EffectiveSearchRoots() = %v, want %v", got, wantDefaults)
 	}
 }
 

@@ -48,36 +48,65 @@ type Config struct {
 	Vendors  []Vendor `yaml:"vendors,omitempty"`
 }
 
-// EffectiveSearchRoots derives the searchable top-level directories from configured targets.
+// StandardContentRoots lists the conventional top-level content directories
+// inside an Axon Hub repository, in canonical display order.
+var StandardContentRoots = []string{"skills", "workflows", "commands", "rules"}
+
+// EffectiveContentRoots returns the deduplicated top-level content directories
+// for the Hub by taking the union of:
+//  1. Standard Hub directories (skills, workflows, commands, rules) that
+//     actually exist as directories under RepoPath.
+//  2. Directory-type Target.Source entries configured in axon.yaml (preserving
+//     user-defined categories such as prompts/ or nested sources).
 //
-// The intent is to avoid introducing a separate search_roots config item; instead, any new
-// content directory (e.g. rules/) will naturally appear as a new Target.Source.
-//
-// File-type targets are skipped because their sources are individual files (e.g.
-// global_rules.md), not searchable directories.
-//
-// If no targets are configured (older configs), a backwards-compatible default is returned.
-func (c *Config) EffectiveSearchRoots() []string {
+// File-type targets are skipped because their sources are individual files
+// (e.g. global_rules.md), not content directories.
+func (c *Config) EffectiveContentRoots() []string {
 	seen := make(map[string]struct{})
-	out := make([]string, 0, len(c.Targets))
-	for _, t := range c.Targets {
-		if !t.IsDirectory() {
-			continue
-		}
-		s := strings.TrimSpace(t.Source)
+	var out []string
+
+	add := func(raw string) {
+		s := strings.TrimSpace(raw)
 		if s == "" {
-			continue
+			return
+		}
+		s = filepath.ToSlash(filepath.Clean(s))
+		if s == "." {
+			return
 		}
 		if _, ok := seen[s]; ok {
-			continue
+			return
 		}
 		seen[s] = struct{}{}
 		out = append(out, s)
 	}
-	if len(out) == 0 {
-		return []string{"skills", "workflows", "commands"}
+
+	if repoPath := strings.TrimSpace(c.RepoPath); repoPath != "" {
+		for _, root := range StandardContentRoots {
+			if info, err := os.Stat(filepath.Join(repoPath, root)); err == nil && info.IsDir() {
+				add(root)
+			}
+		}
 	}
+
+	for _, t := range c.Targets {
+		if !t.IsDirectory() {
+			continue
+		}
+		add(t.Source)
+	}
+
 	return out
+}
+
+// EffectiveSearchRoots returns the searchable top-level directories for the Hub,
+// delegating to EffectiveContentRoots and falling back to backwards-compatible
+// defaults when no content directories are discovered or configured.
+func (c *Config) EffectiveSearchRoots() []string {
+	if roots := c.EffectiveContentRoots(); len(roots) > 0 {
+		return roots
+	}
+	return []string{"skills", "workflows", "commands"}
 }
 
 // AxonDir returns the absolute path to ~/.axon/ (or $AXON_DIR if set).
