@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -66,5 +69,81 @@ func TestSanitizeArchivePath(t *testing.T) {
 		if got != c.want {
 			t.Fatalf("sanitizeArchivePath(%q)=%q want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func writeFakeAxonScript(t *testing.T, path, ver string) {
+	t.Helper()
+	script := "#!/bin/sh\necho " + ver + "\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake script %s: %v", path, err)
+	}
+}
+
+func TestInstallWithRollback_StagesAndReplaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script test is unix-only")
+	}
+
+	targetDir := t.TempDir()
+	stagingSrcDir := t.TempDir()
+
+	currentPath := filepath.Join(targetDir, "axon")
+	newPath := filepath.Join(stagingSrcDir, "axon.new")
+	backupPath := currentPath + ".bak"
+
+	writeFakeAxonScript(t, currentPath, "0.3.17")
+	writeFakeAxonScript(t, newPath, "0.3.18")
+
+	if err := installWithRollback(currentPath, newPath, backupPath, "0.3.18"); err != nil {
+		t.Fatalf("installWithRollback failed: %v", err)
+	}
+
+	if err := verifyBinaryVersion(currentPath, "0.3.18"); err != nil {
+		t.Fatalf("updated binary verification failed: %v", err)
+	}
+
+	// Backup and temporary staged files should be cleaned up.
+	entries, err := os.ReadDir(targetDir)
+	if err != nil {
+		t.Fatalf("readdir targetDir: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "axon" {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("expected only 'axon' in targetDir, got %v", names)
+	}
+}
+
+func TestInstallWithRollback_RollsBackOnVersionMismatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script test is unix-only")
+	}
+
+	targetDir := t.TempDir()
+	stagingSrcDir := t.TempDir()
+
+	currentPath := filepath.Join(targetDir, "axon")
+	newPath := filepath.Join(stagingSrcDir, "axon.new")
+	backupPath := currentPath + ".bak"
+
+	writeFakeAxonScript(t, currentPath, "0.3.17")
+	writeFakeAxonScript(t, newPath, "0.3.99")
+
+	if err := installWithRollback(currentPath, newPath, backupPath, "0.3.18"); err == nil {
+		t.Fatalf("expected version verification error, got nil")
+	}
+
+	// Original binary must be restored.
+	if err := verifyBinaryVersion(currentPath, "0.3.17"); err != nil {
+		t.Fatalf("expected rollback to 0.3.17, got error: %v", err)
+	}
+
+	// No staged .axon.new-* temp file should remain.
+	matches, _ := filepath.Glob(filepath.Join(targetDir, ".axon.new-*"))
+	if len(matches) != 0 {
+		t.Fatalf("expected staged temp files to be cleaned up, found %v", matches)
 	}
 }
